@@ -1,0 +1,112 @@
+<!doctype html><html lang="ro"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>CalorieTrack Pro</title><link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png"><link rel="icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="CalorieTrack">
+<meta name="theme-color" content="#0b5d51">
+<style>
+:root{--bg:#eef4f1;--card:#fff;--ink:#102a24;--mut:#5d736c;--ac:#0f766e;--line:#d8e4df;color-scheme:light}
+[data-theme=dark]{--bg:#071512;--card:#10231f;--ink:#e8f3ef;--mut:#90aaa2;--ac:#2dd4bf;--line:#20403a;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,system-ui,sans-serif;padding:env(safe-area-inset-top) 14px 100px}
+main{max-width:920px;margin:auto}header{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 0}h1{font-size:1.3rem;margin:0}h2{font-size:1rem;margin:0 0 10px}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));align-items:start}.c{background:var(--card);border-radius:20px;padding:16px;margin-bottom:12px}.grid .c{margin:0}
+input,select,button,textarea{font:inherit;color:inherit;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:9px 12px;max-width:100%}
+input,select,textarea{width:100%}header input{width:auto}button{cursor:pointer}.p{background:var(--ac);color:var(--card);border-color:var(--ac);font-weight:600}
+.r{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--line)}.w{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}small,.m{color:var(--mut)}label{display:block;margin:8px 0 2px;font-size:.85rem}
+.bar{height:8px;background:var(--line);border-radius:9px;overflow:hidden;margin:3px 0 10px}.bar i{display:block;height:100%;transition:width .5s}
+.ring{display:block;margin:auto;width:210px}.ring circle{fill:none;stroke-width:14}.ring text{fill:var(--ink);text-anchor:middle}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:center;background:var(--card);border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+nav button{border:0;flex:1;max-width:150px;font-size:.8rem;padding:10px 2px}nav .on{color:var(--ac);font-weight:700;background:var(--bg)}
+dialog{border:0;border-radius:20px;background:var(--card);color:var(--ink);width:min(420px,94vw)}dialog::backdrop{background:#0009}
+</style></head><body><main id="app"></main><nav id="nav"></nav><dialog id="dlg"></dialog>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const day=(o=0,b)=>{const d=b?new Date(b+'T12:00'):new Date();d.setDate(d.getDate()+o);return d.toLocaleDateString('sv')};
+let S={lang:'ro',theme:matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light',goal:{kcal:2000,p:100,c:250,f:67,water:2000},log:{},water:{},act:{},weight:{},foods:[],fav:[],meals:[],prof:{}};
+try{Object.assign(S,JSON.parse(localStorage.ct1||'{}'))}catch(e){}
+const save=()=>{try{localStorage.ct1=JSON.stringify(S)}catch(e){alert(L('Datele nu au putut fi salvate','Could not save data'))}};
+const L=(r,e)=>S.lang=='ro'?r:e;
+/* valori orientative la 100 g/ml: ro,en,kcal,p,c,f */
+const DB=`Piept de pui gătit,Cooked chicken breast,165,31,0,3.6
+Orez fiert,Boiled rice,130,2.7,28,0.3
+Paste fierte,Cooked pasta,158,5.8,31,0.9
+Cartofi fierți,Boiled potatoes,87,1.9,20,0.1
+Ou,Egg,143,12.6,0.7,9.5
+Pâine albă,White bread,265,9,49,3.2
+Fulgi de ovăz,Oats,389,16.9,66,6.9
+Lapte 1.5%,Milk 1.5%,47,3.4,4.9,1.5
+Iaurt grecesc,Greek yogurt,97,9,4,5
+Telemea,Feta-style cheese,264,14,4,21
+Măr,Apple,52,0.3,14,0.2
+Banană,Banana,89,1.1,23,0.3
+Roșii,Tomatoes,18,0.9,3.9,0.2
+Castraveți,Cucumber,15,0.7,3.6,0.1
+Somon,Salmon,208,20,0,13
+Ton în apă,Tuna in water,116,26,0,1
+Carne de vită,Beef,250,26,0,15
+Fasole fiartă,Boiled beans,127,8.7,23,0.5
+Ulei de măsline,Olive oil,884,0,0,100
+Migdale,Almonds,579,21,22,50`.split('\n').map(x=>{const a=x.split(',');return{ro:a[0],en:a[1],kcal:+a[2],p:+a[3],c:+a[4],f:+a[5]}});
+const MEALS=[['b','Mic dejun','Breakfast'],['l','Prânz','Lunch'],['d','Cină','Dinner'],['s','Gustări','Snacks']];
+let tab=0,date=day(),found=[],range=7,calc='';
+const name=f=>f.name||L(f.ro,f.en),all=()=>[...S.foods,...DB];
+const sum=d=>(S.log[d]||[]).reduce((t,x)=>({kcal:t.kcal+x.kcal,p:t.p+x.p,c:t.c+x.c,f:t.f+x.f}),{kcal:0,p:0,c:0,f:0});
+const n=v=>Math.round(v),num=id=>Math.max(0,+$('#'+id).value||0);
+const bar=(t,v,g,col)=>`<div>${t} <small>${n(v)} / ${g}</small><div class="bar"><i style="width:${Math.min(100,v/g*100||0)}%;background:${col}"></i></div></div>`;
+const field=(id,t,v='',type='number')=>`<label for="${id}">${t}</label><input id="${id}" type="${type}" min="0" step="any" value="${esc(v)}">`;
+function home(){const t=sum(date),g=S.goal,pc=n(t.kcal/g.kcal*100),w=S.water[date]||0,a=S.act[date]||{min:0,kcal:0};
+return `<div class="grid"><section class="c"><svg class="ring" viewBox="0 0 200 200" role="img" aria-label="${pc}%"><circle cx="100" cy="100" r="85" stroke="var(--line)"/><circle cx="100" cy="100" r="85" stroke="var(--ac)" pathLength="100" stroke-dasharray="${Math.min(pc,100)} 100" stroke-linecap="${pc?'round':'butt'}" transform="rotate(-90 100 100)"/><text x="100" y="103" font-size="40" font-weight="700">${n(g.kcal-t.kcal)}</text><text x="100" y="128" font-size="13">${L('kcal rămase','kcal left')}</text></svg>
+<p style="text-align:center">${n(t.kcal)} / ${g.kcal} kcal (${pc}%)</p>${bar(L('Proteine','Protein')+' g',t.p,g.p,'#e0567a')}${bar(L('Carbohidrați','Carbs')+' g',t.c,g.c,'#e9a23b')}${bar(L('Grăsimi','Fat')+' g',t.f,g.f,'#6b7cf0')}</section>
+<section class="c"><h2>${L('Apă','Water')}</h2>${bar('ml',w,g.water,'#38a8e8')}<div class="w"><button onclick="water(250)">+250</button><button onclick="water(500)">+500</button><button onclick="water(-250)">−250</button></div><div class="w"><input id="wq" type="number" placeholder="ml" style="width:110px"><button onclick="water(num('wq'))">${L('Adaugă','Add')}</button></div>
+<h2 style="margin-top:18px">${L('Activitate','Activity')}</h2>${field('am',L('Minute','Minutes'),a.min)}${field('ak',L('Calorii arse (estimarea ta)','Calories burned (your estimate)'),a.kcal)}<div class="w"><button onclick="S.act[date]={min:num('am'),kcal:num('ak')};done()">${L('Salvează activitatea','Save activity')}</button></div></section></div>
+<div class="grid" style="margin-top:12px">${MEALS.map(([k,r,e])=>{const it=(S.log[date]||[]).filter(x=>x.meal==k);return `<section class="c"><h2>${L(r,e)} <small>${n(it.reduce((s,x)=>s+x.kcal,0))} kcal</small></h2>${it.map(x=>`<div class="r"><span>${esc(x.name)}<br><small>${x.g} g/ml, ${n(x.kcal)} kcal</small></span><button aria-label="${L('Șterge','Delete')}" onclick="del('${x.id}')">✕</button></div>`).join('')}<div class="w"><button onclick="copy('${k}')">${L('Copiază de ieri','Copy yesterday')}</button>${it.length?`<button onclick="keep('${k}')">${L('Salvează masa','Save meal')}</button>`:''}</div></section>`}).join('')}</div>`}
+function add(){return `<section class="c"><h2>${L('Caută aliment','Search food')}</h2><input id="q" placeholder="${L('nume aliment','food name')}" oninput="show()"><div class="w"><button class="p" onclick="off()">${L('Caută în Open Food Facts','Search Open Food Facts')}</button><button onclick="scan()">${L('Scanează codul de bare','Scan barcode')}</button><button onclick="custom()">${L('Aliment nou','New food')}</button></div><div id="res"></div></section>
+<section class="c"><h2>${L('Mese salvate și rețete','Saved meals and recipes')}</h2>${S.meals.map((m,i)=>`<div class="r"><span>${esc(m.name)}<br><small>${n(m.items.reduce((s,x)=>s+x.kcal,0)/m.serv)} kcal/${L('porție','serving')}</small></span><span><button onclick="useMeal(${i})">+1 ${L('porție','serving')}</button> <button onclick="S.meals.splice(${i},1);done()">✕</button></span></div>`).join('')||`<small>${L('Adaugă alimente într-o masă, apoi apasă „Salvează masa”.','Add foods to a meal, then tap “Save meal”.')}</small>`}</section>`}
+function show(items){const q=$('#q').value.toLowerCase();found=items||all().filter(f=>name(f).toLowerCase().includes(q)).sort((a,b)=>S.fav.includes(name(b))-S.fav.includes(name(a)));
+$('#res').innerHTML=found.map((f,i)=>`<div class="r"><span>${S.fav.includes(name(f))?'★ ':''}${esc(name(f))}<br><small>${n(f.kcal)} kcal/100, ${esc(f.brand||(f.ro?L('valori orientative','approximate values'):L('introdus de tine','your entry')))}</small></span><button onclick="pick(${i})">+</button></div>`).join('')||L('Niciun rezultat.','No results.')}
+const fromOff=p=>{const u=p.nutriments||{},k=u['energy-kcal_100g'];return k==null?null:{name:p.product_name||p.code,brand:(p.brands||'Open Food Facts'),ing:p.ingredients_text,serving:+p.serving_quantity||0,kcal:+k,p:+u.proteins_100g||0,c:+u.carbohydrates_100g||0,f:+u.fat_100g||0}};
+async function off(){const q=$('#q').value.trim();if(!q)return;$('#res').textContent='…';try{const r=await fetch('https://world.openfoodfacts.org/cgi/search.pl?json=1&search_simple=1&action=process&page_size=15&search_terms='+encodeURIComponent(q));show((await r.json()).products.map(fromOff).filter(Boolean))}catch(e){$('#res').textContent=L('Open Food Facts nu răspunde. Încearcă din nou.','Open Food Facts is not responding. Try again.')}}
+function modal(h){$('#dlg').innerHTML=h+`<div class="w"><button onclick="shut()">${L('Închide','Close')}</button></div>`;if(!$('#dlg').open)$('#dlg').showModal()}
+let cam;function shut(){if(cam){cam.stop().catch(()=>{});cam=null}$('#dlg').close()}
+$('#dlg').addEventListener('cancel',e=>{e.preventDefault();shut()});
+function scan(){modal(`<h2>${L('Cod de bare','Barcode')}</h2><div id="cam"></div>${field('code',L('sau scrie codul','or type the code'))}<div class="w"><button class="p" onclick="code($('#code').value)">${L('Caută','Find')}</button></div><p id="msg"></p>`);
+const go=()=>{if(!$('#cam'))return;const c=new Html5Qrcode('cam');c.start({facingMode:'environment'},{fps:10,qrbox:{width:250,height:140}},t=>{if(cam){cam=null;c.stop().catch(()=>{});code(t)}}).then(()=>{if($('#dlg').open)cam=c;else c.stop()}).catch(()=>$('#msg').textContent=L('Camera nu e disponibilă. Scrie codul.','Camera unavailable. Type the code.'))};
+if(window.Html5Qrcode)return go();const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js';s.onload=go;s.onerror=()=>$('#msg').textContent=L('Scanerul nu s-a încărcat.','Scanner failed to load.');document.head.append(s)}
+async function code(c){c=String(c).replace(/\D/g,'');if(!c)return;try{const r=await fetch(`https://world.openfoodfacts.org/api/v2/product/${c}.json`),j=await r.json(),f=j.product&&fromOff({...j.product,code:c});if(!f)return custom(L('Produs negăsit sau fără date. Introdu-l manual.','Product not found or no data. Enter it manually.'));found=[f];shut();pick(0)}catch(e){$('#msg').textContent=L('Eroare de rețea.','Network error.')}}
+let cur;function pick(i){cur=found[i];modal(`<h2>${esc(name(cur))}</h2><small>${esc(cur.brand||'')}<br>100 g: ${n(cur.kcal)} kcal, P ${cur.p}, C ${cur.c}, G/F ${cur.f}</small>${cur.ing?`<p><small>${esc(cur.ing)}</small></p>`:''}
+<label>${L('Porție','Portion')}</label><select onchange="$('#g').value=this.value;prev()"><option value="100">100 g/ml</option>${cur.serving?`<option value="${cur.serving}">${L('1 porție','1 serving')} (${cur.serving} g)</option>`:''}<option value="250">250 g/ml</option><option value="30">30 g/ml</option></select>${field('g','g / ml',100)}
+<label>${L('Masa','Meal')}</label><select id="meal">${MEALS.map(m=>`<option value="${m[0]}">${L(m[1],m[2])}</option>`).join('')}</select><p id="pv"></p><div class="w"><button class="p" onclick="put()">${L('Adaugă în jurnal','Add to journal')}</button><button onclick="fav()">★ ${L('Favorit','Favorite')}</button></div>`);$('#g').oninput=prev;prev()}
+const scaled=g=>({kcal:cur.kcal*g/100,p:cur.p*g/100,c:cur.c*g/100,f:cur.f*g/100});
+function prev(){const v=scaled(num('g'));$('#pv').textContent=`${n(v.kcal)} kcal, P ${n(v.p)} g, C ${n(v.c)} g, G/F ${n(v.f)} g`}
+function put(){const g=num('g');if(!g)return $('#pv').textContent=L('Introdu o cantitate.','Enter an amount.');(S.log[date]??=[]).push({id:Date.now()+'',meal:$('#meal').value,name:name(cur),g,...scaled(g)});shut();tab=0;done()}
+function fav(){const k=name(cur),i=S.fav.indexOf(k);if(i<0){S.fav.push(k);if(cur.brand&&!all().some(f=>name(f)==k))S.foods.push(cur)}else S.fav.splice(i,1);save();$('#pv').textContent=i<0?L('Salvat la favorite','Added to favorites'):L('Scos din favorite','Removed from favorites')}
+function custom(msg){modal(`<h2>${L('Aliment nou (la 100 g/ml)','New food (per 100 g/ml)')}</h2><p>${esc(typeof msg=='string'?msg:'')}</p>${field('fn',L('Nume','Name'),'','text')}${field('fk','kcal')}${field('fp',L('Proteine','Protein'))}${field('fc',L('Carbohidrați','Carbs'))}${field('ff',L('Grăsimi','Fat'))}<div class="w"><button class="p" onclick="mk()">${L('Salvează','Save')}</button></div><p id="err"></p>`)}
+function mk(){const f={name:$('#fn').value.trim(),kcal:num('fk'),p:num('fp'),c:num('fc'),f:num('ff')};if(!f.name||$('#fk').value===''||f.kcal>900||f.p+f.c+f.f>100)return $('#err').textContent=L('Verifică: nume, max. 900 kcal și max. 100 g macro.','Check: name, max 900 kcal and 100 g macros.');S.foods.unshift(f);save();found=[f];shut();pick(0)}
+const del=id=>{S.log[date]=S.log[date].filter(x=>x.id!=id);done()},water=v=>{S.water[date]=Math.max(0,(S.water[date]||0)+v);done()};
+function copy(k){const a=(S.log[day(-1,date)]||[]).filter(x=>x.meal==k);if(!a.length)return alert(L('Ieri nu ai nimic la această masă.','Nothing in this meal yesterday.'));(S.log[date]??=[]).push(...a.map((x,i)=>({...x,id:Date.now()+'-'+i})));done()}
+function keep(k){const t=prompt(L('Numele mesei sau rețetei','Meal or recipe name'));if(!t)return;const serv=Math.max(1,+prompt(L('Câte porții are?','How many servings?'),1)||1);S.meals.push({name:t,serv,meal:k,items:S.log[date].filter(x=>x.meal==k)});done()}
+function useMeal(i){const m=S.meals[i];(S.log[date]??=[]).push(...m.items.map((x,j)=>({...x,id:Date.now()+'-'+j,g:+(x.g/m.serv).toFixed(1),kcal:x.kcal/m.serv,p:x.p/m.serv,c:x.c/m.serv,f:x.f/m.serv})));tab=0;done()}
+function chart(v,goal,label){const max=Math.max(goal,...v,1),w=300/v.length;return `<svg viewBox="0 0 300 110" width="100%" role="img" aria-label="${label}">${v.map((x,i)=>`<rect x="${i*w}" y="${110-x/max*100}" width="${w*.8}" height="${x/max*100}" rx="1" fill="var(--ac)" onclick="alert('${day(i-v.length+1)}: ${n(x)}')"/>`).join('')}${goal?`<path d="M0 ${110-goal/max*100}H300" stroke="#e9a23b" stroke-dasharray="4"/>`:''}</svg>`}
+function stats(){const D=[...Array(range)].map((_,i)=>day(i-range+1)),T=D.map(sum),avg=(k,N)=>{const a=[...Array(N)].map((_,i)=>sum(day(-i))).filter(x=>x.kcal);return n(a.reduce((s,x)=>s+x[k],0)/(a.length||1))},W=Object.keys(S.weight).sort().filter(d=>d>=D[0]);
+return `<div class="w">${[7,30,90].map(r=>`<button class="${r==range?'p':''}" onclick="range=${r};render()">${r} ${L('zile','days')}</button>`).join('')}</div><section class="c" style="margin-top:12px"><h2>${L('Calorii (atinge o bară)','Calories (tap a bar)')}</h2>${chart(T.map(x=>x.kcal),S.goal.kcal,'kcal')}<p>${L('Medie 7 zile','7-day average')}: ${avg('kcal',7)} kcal<br>${L('Medie 30 zile','30-day average')}: ${avg('kcal',30)} kcal<br>${L('Zile în obiectiv (±10%)','Days on goal (±10%)')}: ${T.filter(x=>Math.abs(x.kcal-S.goal.kcal)<=S.goal.kcal*.1).length}</p></section>
+<div class="grid">${[['p','Proteine','Protein'],['c','Carbohidrați','Carbs'],['f','Grăsimi','Fat']].map(([k,r,e])=>`<section class="c"><h2>${L(r,e)} (g)</h2>${chart(T.map(x=>x[k]),S.goal[k],k)}</section>`).join('')}<section class="c"><h2>${L('Apă (ml)','Water (ml)')}</h2>${chart(D.map(d=>S.water[d]||0),S.goal.water,'ml')}</section>
+<section class="c"><h2>${L('Greutate (kg)','Weight (kg)')}</h2>${W.length?chart(D.map(d=>S.weight[d]||0),0,'kg')+W.slice(-5).map(d=>`<div class="r">${d}<span>${S.weight[d]} kg</span></div>`).join(''):''}${field('kg',L('Greutatea în data selectată','Weight on selected date'),S.weight[date]||'')}<div class="w"><button onclick="if(num('kg')>20&&num('kg')<400){S.weight[date]=num('kg');done()}">${L('Salvează','Save')}</button></div></section></div>`}
+function calcView(){const p=S.prof;return `<section class="c"><h2>${L('Calculator caloric (adulți)','Calorie calculator (adults)')}</h2>${field('age',L('Vârsta','Age'),p.age)}${field('h',L('Înălțime (cm)','Height (cm)'),p.h)}${field('wt',L('Greutate (kg)','Weight (kg)'),p.wt)}
+${sel('sex',L('Sex (pentru formulă)','Sex (for formula)'),[[5,L('Masculin','Male')],[-161,L('Feminin','Female')]],p.sex)}${sel('lvl',L('Activitate','Activity'),[[1.2,L('Sedentar','Sedentary')],[1.375,L('Ușoară','Light')],[1.55,L('Moderată','Moderate')],[1.725,L('Intensă','High')]],p.lvl)}${sel('obj',L('Obiectiv','Goal'),[[-400,L('Slăbire','Lose')],[0,L('Menținere','Maintain')],[300,L('Masă musculară','Gain')]],p.obj)}
+<div class="w"><button class="p" onclick="compute()">${L('Calculează și aplică','Calculate and apply')}</button></div><p>${calc}</p><small>Mifflin-St Jeor: BMR = 10×kg + 6,25×cm − 5×${L('vârsta','age')} + 5 (${L('M','M')}) / −161 (F). TDEE = BMR×${L('factor activitate','activity factor')}. ${L('Țintă = TDEE −400 / 0 / +300, nu sub BMR. Proteine 1,6 g/kg, grăsimi 30%, carbohidrați restul. Sunt estimări, nu valori medicale. În sarcină, alăptare sau boli, cere sfatul unui specialist.','Target = TDEE −400 / 0 / +300, not below BMR. Protein 1.6 g/kg, fat 30%, carbs the rest. Estimates, not medical values. If pregnant, breastfeeding or ill, ask a professional.')}</small></section>`}
+const sel=(id,t,o,v)=>`<label for="${id}">${t}</label><select id="${id}">${o.map(x=>`<option value="${x[0]}" ${x[0]==v?'selected':''}>${x[1]}</option>`).join('')}</select>`;
+function compute(){const p=Object.fromEntries(['age','h','wt','sex','lvl','obj'].map(k=>[k,+$('#'+k).value]));S.prof={...S.prof,...p};
+if(p.age<18||p.age>100||p.h<120||p.h>230||p.wt<35||p.wt>300){calc=L('Verifică datele: vârsta 18–100, 120–230 cm, 35–300 kg.','Check inputs: age 18–100, 120–230 cm, 35–300 kg.');return render()}
+const bmr=10*p.wt+6.25*p.h-5*p.age+p.sex,tdee=bmr*p.lvl,k=n(Math.max(bmr,tdee+(p.wt/(p.h/100)**2<18.5?Math.max(0,p.obj):p.obj))),pr=n(p.wt*1.6),f=n(k*.3/9);Object.assign(S.goal,{kcal:k,p:pr,f,c:Math.max(0,n((k-pr*4-f*9)/4))});calc=`BMR ${n(bmr)}, TDEE ${n(tdee)}. ${L('Obiectiv','Target')}: ${k} kcal, P ${pr} g, C ${S.goal.c} g, G/F ${f} g`;done()}
+function settings(){const g=S.goal,p=S.prof;return `<section class="c"><h2>${L('Profil și obiective','Profile and goals')}</h2>${field('nm',L('Nume','Name'),p.name,'text')}${field('pref',L('Preferințe alimentare','Food preferences'),p.pref,'text')}${field('alg',L('Alergii și intoleranțe (opțional)','Allergies and intolerances (optional)'),p.alg,'text')}${field('gk','kcal',g.kcal)}${field('gp',L('Proteine (g)','Protein (g)'),g.p)}${field('gc',L('Carbohidrați (g)','Carbs (g)'),g.c)}${field('gf',L('Grăsimi (g)','Fat (g)'),g.f)}${field('gw',L('Apă (ml)','Water (ml)'),g.water)}<div class="w"><button class="p" onclick="prefs()">${L('Salvează','Save')}</button></div></section>
+<section class="c"><h2>${L('Aspect și date','Appearance and data')}</h2><div class="w"><button onclick="S.lang=L('en','ro');done()">${L('English','Română')}</button><button onclick="S.theme=S.theme=='dark'?'light':'dark';done()">${L('Temă luminoasă/întunecată','Light/dark theme')}</button><button onclick="csv()">Export CSV</button><button onclick="file('calorietrack.json',JSON.stringify(S))">${L('Copie de rezervă','Backup')}</button></div><label>${L('Restaurează copia','Restore backup')}</label><input type="file" accept=".json" onchange="restore(this.files[0])"></section>`}
+function prefs(){if(num('gk')<1200||!num('gp')||!num('gc')||!num('gf')||!num('gw'))return alert(L('Completează obiectivele (minimum 1200 kcal).','Fill in all goals (at least 1200 kcal).'));S.goal={kcal:num('gk'),p:num('gp'),c:num('gc'),f:num('gf'),water:num('gw')};for(const[k,i]of[['name','nm'],['pref','pref'],['alg','alg']])S.prof[k]=$('#'+i).value;done()}
+function file(nm,t){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t]));a.download=nm;a.click()}
+function csv(){const q=v=>`"${String(v).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')}"`;file('calorietrack.csv','\ufeffdate,meal,food,g,kcal,protein,carbs,fat\n'+Object.keys(S.log).sort().flatMap(d=>S.log[d].map(x=>[d,x.meal,x.name,x.g,n(x.kcal),n(x.p),n(x.c),n(x.f)].map(q).join(','))).join('\n'))}
+async function restore(f){try{const j=JSON.parse(await f.text());if(!j.goal||!j.log)throw 0;if(confirm(L('Înlocuiești datele actuale?','Replace current data?'))){Object.assign(S,j);done()}}catch(e){alert(L('Fișier invalid.','Invalid file.'))}}
+function render(){document.documentElement.dataset.theme=S.theme;document.documentElement.lang=S.lang;
+$('#app').innerHTML=`<header><h1>CalorieTrack Pro</h1><input type="date" aria-label="${L('Data','Date')}" value="${date}" max="${day()}" onchange="date=this.value||day();render()"></header>`+[home,add,calcView,stats,settings][tab]();
+$('#nav').innerHTML=[['Acasă','Home'],['Adaugă','Add'],['Calculator','Calculator'],['Statistici','Stats'],['Profil','Profile']].map((t,i)=>`<button class="${i==tab?'on':''}" onclick="tab=${i};render();scrollTo(0,0)">${L(...t)}</button>`).join('');if(tab==1)show()}
+function done(){save();render()}
+render();if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+</script></body></html>
